@@ -4,4 +4,4 @@ Standard library only. No personal data ships with this code; everything
 user-specific lives in a local config file you create from config.example.json.
 """
 
-__version__ = "1.0.0"
+__version__ = "2.0.0"

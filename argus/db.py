@@ -79,6 +79,23 @@ CREATE TABLE IF NOT EXISTS forecast_updates (
     new_probability REAL NOT NULL,
     evidence TEXT DEFAULT ''
 );
+CREATE TABLE IF NOT EXISTS run_log (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    logged_at TEXT NOT NULL,
+    edition INTEGER,
+    kind TEXT NOT NULL,
+    detail TEXT DEFAULT ''
+);
+CREATE TABLE IF NOT EXISTS readings (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    series TEXT NOT NULL,
+    reading_date TEXT NOT NULL,
+    value REAL NOT NULL,
+    unit TEXT DEFAULT '',
+    source TEXT NOT NULL,
+    url TEXT DEFAULT '',
+    UNIQUE(series, reading_date, source)
+);
 CREATE TABLE IF NOT EXISTS price_observations (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
     product TEXT NOT NULL,
@@ -100,7 +117,57 @@ def connect(path="argus.db"):
     conn = sqlite3.connect(path)
     conn.row_factory = sqlite3.Row
     conn.executescript(SCHEMA)
+    cols = {r[1] for r in conn.execute("PRAGMA table_info(briefings)")}
+    if "edition" not in cols:  # v2 migration: immutable numbered editions
+        conn.execute("ALTER TABLE briefings ADD COLUMN edition INTEGER")
+        conn.execute("UPDATE briefings SET edition=id WHERE edition IS NULL")
+    if "supervisor_mode" not in cols:
+        conn.execute("ALTER TABLE briefings ADD COLUMN supervisor_mode TEXT DEFAULT 'rules'")
+    conn.commit()
     return conn
+
+
+def log_run(conn, kind, detail, edition=None):
+    """Append-only audit log: added / dropped / rejected / failure + why."""
+    conn.execute("INSERT INTO run_log(logged_at, edition, kind, detail)"
+                 " VALUES (?,?,?,?)", (now_iso(), edition, kind, detail))
+
+
+def add_reading(conn, series, reading_date, value, unit, source, url=""):
+    conn.execute(
+        "INSERT OR IGNORE INTO readings(series, reading_date, value, unit,"
+        " source, url) VALUES (?,?,?,?,?,?)",
+        (series, reading_date, float(value), unit, source, url))
+
+
+def reading_comparisons(conn, series):
+    """Latest vs previous / month-ago / year-ago, from stored readings only.
+    Missing legs are None — never invented."""
+    rows = [dict(r) for r in conn.execute(
+        "SELECT * FROM readings WHERE series=? ORDER BY reading_date", (series,))]
+    if not rows:
+        return {"series": series, "latest": None, "previous": None,
+                "month_ago": None, "year_ago": None}
+    latest = rows[-1]
+    from datetime import date, timedelta
+    def nearest(days):
+        target = date.fromisoformat(latest["reading_date"]) - timedelta(days=days)
+        cands = [r for r in rows[:-1]
+                 if abs((date.fromisoformat(r["reading_date"]) - target).days) <= 10]
+        return min(cands, key=lambda r: abs(
+            (date.fromisoformat(r["reading_date"]) - target).days)) if cands else None
+    return {"series": series, "latest": latest,
+            "previous": rows[-2] if len(rows) > 1 else None,
+            "month_ago": nearest(30), "year_ago": nearest(365)}
+
+
+def is_stale(conn, hours=3):
+    row = conn.execute("SELECT MAX(created_at) AS t FROM briefings").fetchone()
+    if not row or not row["t"]:
+        return True
+    from datetime import datetime, timezone
+    age = datetime.now(timezone.utc) - datetime.fromisoformat(row["t"])
+    return age.total_seconds() > hours * 3600
 
 
 def seed_from_config(conn, config):
@@ -133,7 +200,8 @@ def briefing_stories(conn, briefing_id):
 def export_all(conn):
     """Full JSON-serialisable backup of every table."""
     tables = ["briefings", "stories", "themes", "theme_events", "watchlist",
-              "trigger_events", "forecasts", "forecast_updates", "price_observations"]
+              "trigger_events", "forecasts", "forecast_updates", "price_observations",
+              "run_log", "readings"]
     return {
         "exported_at": now_iso(),
         "tables": {t: [dict(r) for r in conn.execute(f"SELECT * FROM {t}")] for t in tables},

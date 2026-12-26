@@ -4,8 +4,8 @@ import json
 import os
 import sys
 
-from . import engine, forecasts as fc
-from .db import connect, export_all, seed_from_config
+from . import engine, forecasts as fc, supervisor
+from .db import add_reading, connect, export_all, reading_comparisons, seed_from_config
 from .server import serve
 
 
@@ -31,6 +31,7 @@ def main(argv=None):
     serve_cmd = sub.add_parser("serve", help="Serve the local dashboard")
     serve_cmd.add_argument("--host", default="127.0.0.1")
     serve_cmd.add_argument("--port", type=int, default=8765)
+    serve_cmd.add_argument("--token", default=None, help="Auth token (or ARGUS_TOKEN env); required for non-localhost")
     sub.add_parser("forecasts", help="List open forecasts and calibration")
     resolve = sub.add_parser("resolve", help="Resolve a forecast: resolve ID yes|no")
     resolve.add_argument("id", type=int)
@@ -44,6 +45,18 @@ def main(argv=None):
                            help="Add a sourced price: add-price PRODUCT COUNTRY PRICE CURRENCY SOURCE DATE")
     for arg in ["product", "country", "price", "currency", "source", "date"]:
         price.add_argument(arg)
+    reading = sub.add_parser("add-reading",
+        help="Add a dated reading: add-reading SERIES DATE VALUE UNIT SOURCE [URL]")
+    for arg in ["series", "date", "value", "unit", "source"]:
+        reading.add_argument(arg)
+    reading.add_argument("url", nargs="?", default="")
+    sub.add_parser("readings", help="Show dated readings with comparisons")
+    review = sub.add_parser("review-export",
+        help="Write the external-supervisor review bundle to a JSON file")
+    review.add_argument("path", nargs="?", default="argus-review.json")
+    applyc = sub.add_parser("apply-corrections",
+        help="Apply external supervisor corrections from a JSON file")
+    applyc.add_argument("path")
     backup = sub.add_parser("backup", help="Export everything to a JSON file")
     backup.add_argument("path", nargs="?", default="argus-backup.json")
     args = parser.parse_args(argv)
@@ -66,7 +79,7 @@ def main(argv=None):
                   file=sys.stderr)
     elif args.command == "serve":
         conn.close()
-        serve(db_path, args.host, args.port)
+        serve(db_path, args.host, args.port, token=args.token)
         return 0
     elif args.command == "forecasts":
         for row in conn.execute("SELECT * FROM forecasts WHERE status='open' ORDER BY id"):
@@ -87,6 +100,24 @@ def main(argv=None):
              args.source, args.date))
         conn.commit()
         print("Price observation saved (sourced).")
+    elif args.command == "add-reading":
+        add_reading(conn, args.series, args.date, float(args.value),
+                    args.unit, args.source, args.url)
+        conn.commit(); print("Reading saved (dated, sourced).")
+    elif args.command == "readings":
+        for row in conn.execute("SELECT DISTINCT series FROM readings"):
+            print(json.dumps(reading_comparisons(conn, row["series"]), indent=2))
+    elif args.command == "review-export":
+        with open(args.path, "w", encoding="utf-8") as fh:
+            json.dump(supervisor.review_bundle(conn), fh, indent=2, ensure_ascii=False)
+        print(f"Review bundle written to {args.path} — send it to your external supervisor.")
+    elif args.command == "apply-corrections":
+        with open(args.path, encoding="utf-8") as fh:
+            payload = json.load(fh)
+        applied = supervisor.apply_corrections(conn, payload)
+        print(f"Applied {len(applied)} correction(s):")
+        for note in applied:
+            print(" ", note)
     elif args.command == "backup":
         with open(args.path, "w", encoding="utf-8") as fh:
             json.dump(export_all(conn), fh, indent=2)
