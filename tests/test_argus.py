@@ -330,3 +330,41 @@ class TestSupervisor(unittest.TestCase):
         finally:
             server.shutdown(); server.server_close()
         self.conn = connect(self.db)  # for tearDown
+
+
+class TestInstinctV2Regressions(unittest.TestCase):
+    def setUp(self):
+        from argus.db import log_run  # noqa: F401
+        self.tmp = tempfile.TemporaryDirectory()
+        self.conn = connect(os.path.join(self.tmp.name, "t.db"))
+        seed_from_config(self.conn, CONFIG)
+
+    def tearDown(self):
+        self.conn.close()
+        self.tmp.cleanup()
+
+    def test_pm_debt_headline_not_sports(self):
+        from argus import supervisor
+        story = {"title": "رئيس الوزراء: هدف الحكومة خفض دين الدولة وفوائد الديون", "summary": "", "category": "Sports"}
+        self.assertNotEqual(supervisor.classify(story), "Sports")
+
+    def test_ict_gdp_headline_not_sports(self):
+        from argus import supervisor
+        story = {"title": "وزير الاتصالات: قطاع الاتصالات يساهم في الناتج المحلي وهدف النمو", "summary": "", "category": "Sports"}
+        self.assertNotEqual(supervisor.classify(story), "Sports")
+
+    def test_uk_cost_of_living_trigger_false(self):
+        text = "إنفاق البريطانيين يتراجع مع غلاء المعيشة وارتفاع الأسعار 5%"
+        self.assertFalse(engine.trigger_matches("Prices & real discounts", ["discount"], text))
+
+    def test_documented_discount_trigger_true(self):
+        text = "خصم 40% على الأغذية هذا الأسبوع"
+        self.assertTrue(engine.trigger_matches("Prices & real discounts", ["discount"], text))
+
+    def test_source_health_section_present(self):
+        from argus.db import log_run
+        log_run(self.conn, "dropped", "ExampleFeed: timeout")
+        self.conn.commit()
+        page = render_home(self.conn)
+        self.assertIn("Source health", page)
+        self.assertIn("ExampleFeed: timeout", page)
