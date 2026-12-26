@@ -60,7 +60,7 @@ def render_home(conn, lang="en"):
         "SELECT * FROM forecasts WHERE status='open' ORDER BY resolve_by, id")]
     calib = fc.calibration(conn)
     prices = [dict(r) for r in conn.execute(
-        "SELECT * FROM price_observations ORDER BY product, country")]
+        "SELECT * FROM price_observations ORDER BY product, country")]; dropped = [dict(r) for r in conn.execute("SELECT * FROM run_log WHERE kind IN ('dropped','failure','rejected') ORDER BY id DESC LIMIT 20")]
 
     parts = [f"<!doctype html><html lang='{L['lang']}' dir='{L['dir']}'><head>"
              f"<meta charset='utf-8'>"
@@ -158,7 +158,7 @@ def render_home(conn, lang="en"):
                      "prices or discounts — add real observations with "
                      "<code>python -m argus add-price</code> and missing country "
                      "legs stay visibly missing.</p>")
-    parts.append("</section></main></body></html>")
+    parts.append("</section><section><h2>Source health — dropped sources</h2>" + "".join(f"<div class='story'><span class='meta'>{esc(r['logged_at'])}</span> {esc(r['kind'])}: {esc(r['detail'])}</div>" for r in dropped) + "</section></main></body></html>")
     return "".join(parts)
 
 
@@ -200,7 +200,7 @@ def make_handler(db_path, token=None):
                         "readings": {r["series"]: reading_comparisons(conn, r["series"])
                                      for r in conn.execute(
                                          "SELECT DISTINCT series FROM readings")},
-                        "run_log": [dict(r) for r in conn.execute(
+                        "source_health": {"dropped": [dict(r) for r in conn.execute("SELECT * FROM run_log WHERE kind IN ('dropped','failure','rejected') ORDER BY id DESC LIMIT 20")]}, "run_log": [dict(r) for r in conn.execute(
                             "SELECT * FROM run_log ORDER BY id DESC LIMIT 20")],
                     }
                     body = json.dumps(payload).encode()
