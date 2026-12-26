@@ -93,7 +93,7 @@ class TestCycleAndServer(unittest.TestCase):
         engine.run_cycle(self.conn, CONFIG, demo_stories=engine.DEMO_STORIES)
         page = render_home(self.conn)
         self.assertIn("Argus", page)
-        self.assertIn("Why it matters", page)
+        self.assertIn("Our read", page)
         self.assertIn("Forecasts", page)
         server = ThreadingHTTPServer(("127.0.0.1", 0), make_handler(self.db))
         thread = threading.Thread(target=server.serve_forever, daemon=True)
@@ -114,3 +114,219 @@ class TestCycleAndServer(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class TestV2(unittest.TestCase):
+    def test_classification_other_bucket(self):
+        s = {"title": "Harry Potter fans and critics give their verdicts on new TV show",
+             "summary": "", "category": "Geopolitics"}
+        self.assertEqual(feeds.categorise(s), "Other / General")
+        s2 = {"title": "البنك المركزي يثبت سعر الفائدة مع ارتفاع التضخم",
+              "summary": "", "category": "Other / General"}
+        self.assertIn(feeds.categorise(s2), ("Banking & CBE", "Finance & Markets"))
+
+    def test_trigger_false_positives_from_review(self):
+        self.assertFalse(engine.trigger_matches(
+            "Prices & real discounts", ["discount", "sale"],
+            "sale of Meta smart glasses banned"))
+        self.assertFalse(engine.trigger_matches(
+            "Stock market indices", ["stock market", "index"],
+            "Imperial Brands set to leave UK stock market"))
+        self.assertTrue(engine.trigger_matches(
+            "Prices & real discounts", ["discount"],
+            "Retailers offer 30% discount on food this week"))
+        self.assertTrue(engine.trigger_matches(
+            "Stock market indices", ["index"],
+            "EGX30 index rose 1.2% at close"))
+
+    def test_why_it_matters_varied_and_labelled(self):
+        from argus import analysis
+        titles = [
+            "Central bank holds interest rate at 20% as inflation hits 14.3%",
+            "Brent climbs to $92 after tanker attack near Hormuz",
+            "EGX30 index rose 1.2% as foreign investors bought bonds",
+            "Customs raises tariffs on imports by 5%",
+            "Banks expand lending to contractors, loans up 10%",
+            "Wheat prices jump as food discount offers end",
+            "Suez shipping fees rise for container vessels",
+            "Local football team wins cup final 2-0",
+            "IMF mission arrives for programme review talks",
+            "Heatwave expected across Cairo this weekend",
+        ]
+        reads = [analysis.why_it_matters({"title": t, "summary": "",
+                                          "source": "Test"}) for t in titles]
+        self.assertTrue(all("Our read" in r and "رؤيتنا" in r for r in reads))
+        ratio = len(set(reads)) / len(reads)
+        self.assertGreaterEqual(ratio, 0.9, f"distinct ratio {ratio}")
+
+    def test_connections_need_real_entity(self):
+        from argus import analysis
+        a = {"title": "Christmas markets open in Berlin", "summary": "",
+             "category": "Other / General", "url": "u1"}
+        b = {"title": "Christmas Tree star cluster imaged by telescope",
+             "summary": "gas and dust", "category": "Other / General", "url": "u2"}
+        self.assertEqual(analysis.connections(a, [a, b]), [])
+
+    def test_homepage_and_gdelt_parsers(self):
+        html_doc = ('<a href="/news/1">Central bank holds interest rate steady today</a>'
+                    '<a href="/tag/x">tag</a><a href="/n2">short</a>')
+        got = feeds.parse_homepage(html_doc, "https://example.com/", "X")
+        self.assertEqual(len(got), 1)
+        gd = feeds.parse_gdelt('{"articles":[{"title":"Egypt economy grows",'
+                               '"url":"https://e/1","domain":"e.com"}]}')
+        self.assertEqual(len(gd), 1)
+        self.assertEqual(feeds.parse_gdelt("not json"), [])
+
+    def test_readings_comparisons_and_stale_and_log(self):
+        from argus.db import add_reading, is_stale, log_run, reading_comparisons
+        tmp = tempfile.TemporaryDirectory()
+        conn = connect(os.path.join(tmp.name, "t.db"))
+        add_reading(conn, "brent_usd", "2025-12-26", 70, "USD", "Wire")
+        add_reading(conn, "brent_usd", "2026-11-26", 85, "USD", "Wire")
+        add_reading(conn, "brent_usd", "2026-12-25", 90, "USD", "Wire")
+        add_reading(conn, "brent_usd", "2026-12-26", 92, "USD", "Wire")
+        conn.commit()
+        c = reading_comparisons(conn, "brent_usd")
+        self.assertEqual(c["latest"]["value"], 92)
+        self.assertEqual(c["previous"]["value"], 90)
+        self.assertEqual(c["month_ago"]["value"], 85)
+        self.assertEqual(c["year_ago"]["value"], 70)
+        self.assertTrue(is_stale(conn))
+        log_run(conn, "dropped", "X: timeout (dropped after one retry)")
+        conn.commit()
+        self.assertEqual(conn.execute("SELECT COUNT(*) c FROM run_log").fetchone()["c"], 1)
+        conn.close(); tmp.cleanup()
+
+    def test_total_failure_publishes_nothing(self):
+        tmp = tempfile.TemporaryDirectory()
+        conn = connect(os.path.join(tmp.name, "t.db"))
+        cfg = dict(CONFIG)
+        cfg["sources"] = [{"name": "Dead", "url": "http://127.0.0.1:9/feed",
+                           "kind": "rss", "category": "Egypt"}]
+        cfg["gdelt"] = {"enabled": False}
+        result = engine.run_cycle(conn, cfg)
+        self.assertFalse(result["published"])
+        self.assertIsNone(latest_briefing(conn))
+        conn.close(); tmp.cleanup()
+
+    def test_arabic_rtl_and_auth(self):
+        tmp = tempfile.TemporaryDirectory()
+        db = os.path.join(tmp.name, "t.db")
+        conn = connect(db)
+        seed_from_config(conn, CONFIG)
+        engine.run_cycle(conn, CONFIG, demo_stories=engine.DEMO_STORIES)
+        page = render_home(conn, lang="ar")
+        self.assertIn("dir='rtl'", page)
+        self.assertIn("رؤيتنا إحنا", page)
+        conn.close()
+        server = ThreadingHTTPServer(("127.0.0.1", 0),
+                                     make_handler(db, token="sekret"))
+        thread = threading.Thread(target=server.serve_forever, daemon=True)
+        thread.start()
+        try:
+            port = server.server_address[1]
+            with self.assertRaises(urllib.error.HTTPError) as ctx:
+                urllib.request.urlopen(f"http://127.0.0.1:{port}/", timeout=5)
+            self.assertEqual(ctx.exception.code, 401)
+            req = urllib.request.Request(f"http://127.0.0.1:{port}/?lang=ar",
+                                         headers={"X-Argus-Token": "sekret"})
+            with urllib.request.urlopen(req, timeout=5) as resp:
+                self.assertEqual(resp.status, 200)
+                self.assertIn("rtl", resp.read().decode())
+        finally:
+            server.shutdown(); server.server_close()
+        tmp.cleanup()
+
+
+class TestSupervisor(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.db = os.path.join(self.tmp.name, "t.db")
+        self.conn = connect(self.db)
+        seed_from_config(self.conn, CONFIG)
+
+    def tearDown(self):
+        self.conn.close(); self.tmp.cleanup()
+
+    def test_entertainment_not_geopolitics(self):
+        from argus import supervisor
+        s = {"title": "Harry Potter fans give verdicts on new TV series",
+             "summary": "The actor discussed the film.", "category": "Geopolitics"}
+        self.assertEqual(supervisor.classify(s, CONFIG), "Entertainment")
+        s2 = {"title": "Football league match ends with late goal",
+              "summary": "", "category": "Other / General"}
+        self.assertEqual(supervisor.classify(s2, CONFIG), "Sports")
+
+    def test_sale_false_positive_killed_and_duplicates_merged(self):
+        from argus import supervisor
+        stories = [
+            {"title": "Sale of Meta smart glasses banned by regulator",
+             "summary": "50% discount claims were misleading.",
+             "url": "u1", "source": "X", "category": "Finance & Markets",
+             "published": ""},
+            {"title": "Central bank holds interest rate at 20% today",
+             "summary": "", "url": "u2", "source": "X",
+             "category": "Banking & CBE", "published": ""},
+            {"title": "Central bank holds interest rate at 20% today!",
+             "summary": "", "url": "u3", "source": "Y",
+             "category": "Banking & CBE", "published": ""},
+            {"title": "Old recycled story about central bank rates",
+             "summary": "", "url": "u4", "source": "X",
+             "category": "Banking & CBE",
+             "published": "Mon, 01 Dec 2025 10:00:00 GMT"},
+        ]
+        kept, corrections = supervisor.edit_cycle(self.conn, stories, CONFIG)
+        titles = [k["title"] for k in kept]
+        self.assertEqual(len([t for t in titles if "Central bank holds" in t]), 1)
+        self.assertNotIn("Old recycled story about central bank rates", titles)
+        self.assertTrue(any("merged" in c for c in corrections))
+        self.assertTrue(any("recycled" in c for c in corrections))
+        self.assertFalse(supervisor.validate_trigger(
+            "Prices & real discounts", stories[0], CONFIG))
+        self.conn.commit()
+        logs = self.conn.execute(
+            "SELECT COUNT(*) c FROM run_log WHERE kind='supervisor'").fetchone()["c"]
+        self.assertGreaterEqual(logs, 2)
+
+    def test_external_corrections_and_post_auth(self):
+        from argus import supervisor
+        engine.run_cycle(self.conn, CONFIG, demo_stories=engine.DEMO_STORIES)
+        bundle = supervisor.review_bundle(self.conn)
+        self.assertEqual(bundle["contract"], "argus-supervisor-review/v1")
+        sid = bundle["stories"][0]["id"]
+        applied = supervisor.apply_corrections(self.conn, {"corrections": [
+            {"story_id": sid, "action": "reclassify", "value": "Entertainment",
+             "reason": "test", "reviewer": "instinct-leap"}]})
+        self.assertEqual(len(applied), 1)
+        cat = self.conn.execute("SELECT category FROM stories WHERE id=?",
+                                (sid,)).fetchone()["category"]
+        self.assertEqual(cat, "Entertainment")
+        self.conn.close()
+        server = ThreadingHTTPServer(("127.0.0.1", 0),
+                                     make_handler(self.db, token="sekret"))
+        thread = threading.Thread(target=server.serve_forever, daemon=True)
+        thread.start()
+        try:
+            port = server.server_address[1]
+            payload = json.dumps({"corrections": [
+                {"story_id": sid, "action": "note", "value": None,
+                 "reason": "looks fine", "reviewer": "instinct-leap"}]}).encode()
+            req = urllib.request.Request(
+                f"http://127.0.0.1:{port}/api/supervisor/corrections",
+                data=payload, headers={"Content-Type": "application/json"},
+                method="POST")
+            with self.assertRaises(urllib.error.HTTPError) as ctx:
+                urllib.request.urlopen(req, timeout=5)
+            self.assertEqual(ctx.exception.code, 401)
+            req.add_header("X-Argus-Token", "sekret")
+            with urllib.request.urlopen(req, timeout=5) as resp:
+                self.assertEqual(resp.status, 200)
+                self.assertEqual(len(json.loads(resp.read())["applied"]), 1)
+            req2 = urllib.request.Request(
+                f"http://127.0.0.1:{port}/api/supervisor/review",
+                headers={"X-Argus-Token": "sekret"})
+            with urllib.request.urlopen(req2, timeout=5) as resp:
+                self.assertIn("stories", json.loads(resp.read()))
+        finally:
+            server.shutdown(); server.server_close()
+        self.conn = connect(self.db)  # for tearDown
