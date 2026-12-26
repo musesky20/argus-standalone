@@ -27,7 +27,7 @@ SECTIONS = {
                       "سينما", "أغنية"],
     "Sports": ["football", "match", "league", "cup", "goal", "player",
                "olympic", "tennis", "squash champion", "كرة", "مباراة",
-               "الدوري", "هدف", "لاعب", "منتخب", "بطولة"],
+               "الدوري", "لاعب", "منتخب", "بطولة", "كأس", "الأهلي", "الزمالك", "هدف الفوز", "أهداف المباراة"],
     "Health": ["hospital", "vaccine", "disease", "doctor", "cancer",
                "مستشفى", "لقاح", "مرض", "دواء", "الأدوية"],
     "Technology": ["ai", "chip", "software", "app", "smartphone", "robot",
@@ -49,9 +49,9 @@ def classify(story, config=None):
         if text and text.strip() in ALL_SECTIONS:
             return text.strip()
     title, summary = story["title"].lower(), (story.get("summary") or "").lower()
-    best, best_score = feeds.categorise(story), 0
-    # Score the supervisor's extra sections; keep feeds' verdict unless beaten.
-    base = feeds.categorise(story)
+    _econ = ["دين", "ديون", "فوائد", "إيرادات", "الناتج المحلي", "gdp", "debt interest", "revenue", "قطاع الاتصالات", "وزير الاتصالات", "رئيس الوزراء", "موازنة", "تضخم"]
+    if any(w in title + " " + summary for w in _econ): return feeds.categorise(story) if feeds.categorise(story) != "Sports" else "Egypt"
+    base, best, best_score = feeds.categorise(story), feeds.categorise(story), 0
     for section, words in SECTIONS.items():
         score = sum(2 for w in words if feeds._hit(w, title)) + \
             sum(1 for w in words if feeds._hit(w, summary))
@@ -100,8 +100,8 @@ def validate_trigger(label, story, config=None):
         if "discount" in label.lower() or "prices" in label.lower():
             return False
     if "discount" in label.lower() or "prices" in label.lower():
-        return bool(re.search(r"\d+\s?%", text)) and any(
-            w in text for w in ["discount", "خصم", "تخفيض", "offer", "عرض"])
+        if any(w in text for w in ["غلاء المعيشة", "cost of living", "cost-of-living", "إنفاق"]): return False
+        return bool(re.search(r"(خصم|تخفيض|discount)[^0-9%]{0,20}\d+\s?[%٪]|\d+\s?[%٪][^0-9%]{0,20}(خصم|تخفيض|discount)", text))
     return True
 
 
