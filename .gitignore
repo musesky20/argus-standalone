@@ -1,0 +1,9 @@
+# Local data and secrets — never commit these
+*.db
+*.sqlite3
+config.json
+.env
+__pycache__/
+*.pyc
+backups/
+exports/
