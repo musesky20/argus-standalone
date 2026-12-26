@@ -25,11 +25,11 @@ def trigger_matches(label, keywords, text):
     text = text.lower()
     label_l = label.lower()
     if "discount" in label_l or "prices" in label_l:
-        has_offer = any(_phrase_hit(w, text) for w in
-                        ["discount", "discounts", "price cut", "خصم", "تخفيض",
-                         "تخفيضات", "عرض", "عروض"])
-        has_size = bool(re.search(r"\d+\s?%|percent|بالمئة|٪", text))
-        return has_offer and has_size
+        if any(w in text for w in ["غلاء المعيشة", "cost of living", "cost-of-living", "إنفاق البريطانيين"]):
+                        return False
+                          
+        return bool(re.search(r"(خصم|تخفيض|discount|price cut)[^0-9%]{0,20}\d+\s?[%٪]|\d+\s?[%٪][^0-9%]{0,20}(خصم|تخفيض|discount)", text))
+         
     if "stock" in label_l or "index" in label_l or "indices" in label_l:
         has_market = any(_phrase_hit(w, text) for w in
                          ["stock market", "egx30", "egx 30", "egx70", "egx100",
