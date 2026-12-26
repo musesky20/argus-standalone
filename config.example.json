@@ -1,1 +1,243 @@
-{"database":"argus.db","feeds":[{"category":"Geopolitics","name":"BBC World","url":"https://feeds.bbci.co.uk/news/world/rss.xml"},{"category":"Geopolitics","name":"Al Jazeera","url":"https://www.aljazeera.com/xml/rss/all.xml"},{"category":"Geopolitics","name":"NYT World","url":"https://rss.nytimes.com/services/xml/rss/nyt/World.xml"},{"category":"Finance & Markets","name":"BBC Business","url":"https://feeds.bbci.co.uk/news/business/rss.xml"},{"category":"Egypt","name":"Egypt Independent","url":"https://www.egyptindependent.com/feed/"}],"llm":{"api_key_env":"ARGUS_LLM_API_KEY","base_url":"https://api.openai.com/v1","model":"gpt-4o-mini"},"profile":{"focus_companies":[],"notes":"Anything else Argus should keep in mind for you. Stored only in your local config/database.","role":"Describe your role here (used only for the personal-impact section).","sectors":["sector one","sector two"]},"themes":[{"keywords":["central bank","interest rate","inflation"],"slug":"rates","title":"Interest rates & central banks"},{"keywords":["oil","gas","energy","brent"],"slug":"energy","title":"Energy & oil"},{"keywords":["stocks","shares","investors","bonds"],"slug":"markets","title":"Markets & foreign flows"},{"keywords":["tariff","trade","exports","imports"],"slug":"trade","title":"Trade & tariffs"}],"watchlist":[{"keywords":["central bank","interest rate","rate cut","rate hike"],"label":"Central bank decisions","trigger_rule":"Fires on a rate decision or new instruction, not on commentary."},{"keywords":["oil price","brent","strait","tanker","shipping"],"label":"Oil & shipping chokepoints","trigger_rule":"Fires on a real escalation or a sharp oil move."},{"keywords":["stock market","index","shares rose","shares fell"],"label":"Stock market indices","trigger_rule":"Fires on a sharp index move or record close."},{"keywords":["fundraising","capital raise","credit facility","expansion financing"],"label":"Companies needing funds","trigger_rule":"Fires when a company announces it needs financing."},{"keywords":["discount","price cut","sale","inflation"],"label":"Prices & real discounts","trigger_rule":"Fires only on genuine sourced offers with dates."}]}
+{
+  "database": "argus.db",
+  "sources": [
+    {
+      "name": "Al Mal",
+      "url": "https://almalnews.com/feed/",
+      "kind": "rss",
+      "category": "Egypt",
+      "used_for": "Fiscal/subsidy detail, CBE & banking, EGX, state companies; reliable for ministry statements",
+      "on_failure": "One retry, then drop this source, log it, cycle continues.",
+      "fallback_url": "https://almalnews.com/"
+    },
+    {
+      "name": "Alborsaanews",
+      "url": "https://alborsaanews.com/feed/",
+      "kind": "rss",
+      "category": "Finance & Markets",
+      "used_for": "Exchange data, investor flows, company news",
+      "on_failure": "One retry, then drop this source, log it, cycle continues.",
+      "fallback_url": "https://alborsaanews.com/"
+    },
+    {
+      "name": "Hapi Journal",
+      "url": "https://hapijournal.com/feed/",
+      "kind": "rss",
+      "category": "Egypt",
+      "used_for": "Tax, customs, fiscal policy",
+      "on_failure": "One retry, then drop this source, log it, cycle continues.",
+      "fallback_url": "https://hapijournal.com/"
+    },
+    {
+      "name": "Amwal Al Ghad",
+      "url": "https://amwalalghad.com/feed/",
+      "kind": "rss",
+      "category": "Finance & Markets",
+      "used_for": "EGX closes, market summaries",
+      "on_failure": "One retry, then drop this source, log it, cycle continues.",
+      "fallback_url": "https://amwalalghad.com/"
+    },
+    {
+      "name": "Enterprise",
+      "url": "https://enterpriseam.com/",
+      "kind": "homepage",
+      "category": "Egypt",
+      "used_for": "English digest: bank funding, deals, listings, macro",
+      "on_failure": "One retry, then drop this source, log it, cycle continues."
+    },
+    {
+      "name": "Bnok24",
+      "url": "https://bnok24.com/feed/",
+      "kind": "rss",
+      "category": "Banking & CBE",
+      "used_for": "Banking sector, CBE circulars",
+      "on_failure": "One retry, then drop this source, log it, cycle continues.",
+      "fallback_url": "https://bnok24.com/"
+    },
+    {
+      "name": "Arab Finance",
+      "url": "https://www.arabfinance.com/",
+      "kind": "homepage",
+      "category": "Finance & Markets",
+      "used_for": "Company and market news in English",
+      "on_failure": "One retry, then drop this source, log it, cycle continues."
+    },
+    {
+      "name": "Daily News Egypt",
+      "url": "https://www.dailynewsegypt.com/feed/",
+      "kind": "rss",
+      "category": "Egypt",
+      "used_for": "State/semi-state confirmation, English",
+      "on_failure": "One retry, then drop this source, log it, cycle continues.",
+      "fallback_url": "https://www.dailynewsegypt.com/"
+    },
+    {
+      "name": "Egypt Today",
+      "url": "https://www.egypttoday.com/RSS",
+      "kind": "rss",
+      "category": "Egypt",
+      "used_for": "State confirmation, English",
+      "on_failure": "One retry, then drop this source, log it, cycle continues.",
+      "fallback_url": "https://www.egypttoday.com/"
+    },
+    {
+      "name": "Ahram",
+      "url": "https://english.ahram.org.eg/",
+      "kind": "homepage",
+      "category": "Egypt",
+      "used_for": "State confirmation, English",
+      "on_failure": "One retry, then drop this source, log it, cycle continues."
+    },
+    {
+      "name": "BBC World",
+      "url": "https://feeds.bbci.co.uk/news/world/rss.xml",
+      "kind": "rss",
+      "category": "Geopolitics",
+      "used_for": "International wires/context",
+      "on_failure": "One retry, then drop this source, log it, cycle continues."
+    },
+    {
+      "name": "Al Jazeera",
+      "url": "https://www.aljazeera.com/xml/rss/all.xml",
+      "kind": "rss",
+      "category": "Geopolitics",
+      "used_for": "Regional coverage",
+      "on_failure": "One retry, then drop this source, log it, cycle continues."
+    },
+    {
+      "name": "BBC Business",
+      "url": "https://feeds.bbci.co.uk/news/business/rss.xml",
+      "kind": "rss",
+      "category": "Finance & Markets",
+      "used_for": "Global markets context",
+      "on_failure": "One retry, then drop this source, log it, cycle continues."
+    }
+  ],
+  "gdelt": {
+    "enabled": true,
+    "query": "(Egypt OR EGX OR \"central bank\") economy",
+    "note": "Optional discovery; times out often — cycle must run without it."
+  },
+  "source_blocklist": [],
+  "server": {
+    "host": "127.0.0.1",
+    "port": 8765,
+    "token_env": "ARGUS_TOKEN",
+    "note": "Token required when binding non-localhost."
+  },
+  "llm": {
+    "api_key_env": "ARGUS_LLM_API_KEY",
+    "base_url": "https://api.openai.com/v1",
+    "model": "gpt-4o-mini"
+  },
+  "profile": {
+    "role": "Describe your role here (used only for the personal-impact section).",
+    "sectors": [
+      "sector one",
+      "sector two"
+    ],
+    "focus_companies": [],
+    "notes": "Stored only in your local config/database."
+  },
+  "themes": [
+    {
+      "slug": "rates",
+      "title": "Interest rates & central banks",
+      "keywords": [
+        "central bank",
+        "interest rate",
+        "inflation",
+        "البنك المركزي",
+        "التضخم"
+      ]
+    },
+    {
+      "slug": "energy",
+      "title": "Energy & oil",
+      "keywords": [
+        "oil",
+        "gas",
+        "energy",
+        "brent",
+        "النفط"
+      ]
+    },
+    {
+      "slug": "markets",
+      "title": "Markets & foreign flows",
+      "keywords": [
+        "stocks",
+        "shares",
+        "investors",
+        "bonds",
+        "البورصة"
+      ]
+    },
+    {
+      "slug": "trade",
+      "title": "Trade & tariffs",
+      "keywords": [
+        "tariff",
+        "trade",
+        "exports",
+        "imports",
+        "الجمارك"
+      ]
+    }
+  ],
+  "watchlist": [
+    {
+      "label": "Central bank decisions",
+      "keywords": [
+        "central bank",
+        "interest rate",
+        "rate cut",
+        "rate hike",
+        "البنك المركزي"
+      ],
+      "trigger_rule": "Fires on a rate decision or new instruction, not commentary."
+    },
+    {
+      "label": "Oil & shipping chokepoints",
+      "keywords": [
+        "oil price",
+        "brent",
+        "strait",
+        "tanker",
+        "shipping",
+        "هرمز"
+      ],
+      "trigger_rule": "Fires on real escalation or sharp oil move."
+    },
+    {
+      "label": "Stock market indices",
+      "keywords": [
+        "stock market",
+        "index",
+        "egx30",
+        "بورصة"
+      ],
+      "trigger_rule": "Requires index/exchange context AND a move (%, points, rose/fell/closed)."
+    },
+    {
+      "label": "Companies needing funds",
+      "keywords": [
+        "fundraising",
+        "capital raise",
+        "credit facility",
+        "expansion financing"
+      ],
+      "trigger_rule": "Fires when a company announces it needs financing."
+    },
+    {
+      "label": "Prices & real discounts",
+      "keywords": [
+        "discount",
+        "price cut",
+        "خصم",
+        "تخفيض"
+      ],
+      "trigger_rule": "Requires a real offer/discount with size (%); the word 'sale' alone never fires."
+    }
+  ]
+}

@@ -1,144 +1,150 @@
-# 👁️ Argus — standalone
+# 👁️ Argus — standalone (v2)
 
-A portable, self-owned copy of Argus: a geopolitical/financial intelligence
-dashboard that turns news into plain English — what happened, why it matters,
-and how events connect — with a watchlist, theme memory, and structured
-probabilistic forecasts that keep score.
-
-**Standard library only.** No pip installs, no build step. If you have
-Python 3.10+, you can run it anywhere: your laptop, a VPS, a Raspberry Pi.
-
-> This repository ships **no personal data**. Your profile, holdings,
-> companies and keys live only in your local `config.json` / database,
-> which are git-ignored.
+A portable, self-owned intelligence dashboard: Egyptian + global news turned
+into plain language — what happened, **our read** on why it matters (labelled
+as view/expectation, never confirmed fact), and how events connect — with a
+watchlist, theme memory, and structured probabilistic forecasts that keep
+score. **Standard library only** (Python 3.10+), no personal data ships with
+the code; your profile/keys live in local `config.json` / database (git-ignored).
 
 ## Quick start
 
 ```bash
-git clone <your-repo-url> argus-standalone
-cd argus-standalone
-cp config.example.json config.json   # edit feeds, watchlist, themes, profile
-python -m argus init                 # create argus.db, seed examples
-python -m argus fetch                # one live news cycle from free RSS feeds
-python -m argus serve                # dashboard at http://127.0.0.1:8765
+cp config.example.json config.json   # edit sources, watchlist, profile
+python -m argus init
+python -m argus fetch                # one live cycle (or --demo offline)
+python -m argus serve                # http://127.0.0.1:8765  (?lang=ar for Arabic RTL)
 ```
 
-Offline demo (no network needed):
+## What's new in v2
+
+- **Egyptian financial press**: Al Mal, Alborsaanews, Hapi Journal, Amwal Al
+  Ghad, Enterprise, Bnok24, Arab Finance, Daily News Egypt, Egypt Today,
+  Ahram — RSS where it exists, homepage fallback where it doesn't — plus BBC /
+  Al Jazeera context and optional **GDELT** discovery. Every source in config
+  carries name, URL, what it's used for, and its failure behavior: **one
+  retry, then drop, log it, cycle continues**. Total failure publishes
+  nothing and marks the edition **stale** (>3h banner).
+- **Arabic + RTL**: `?lang=ar` dashboard, Arabic labels, Western digits kept.
+- **Honest analysis**: no repeated template sentence. Without an LLM, each
+  "Our read (رؤيتنا)" is built from that story's entities/numbers/sector;
+  connections only on a real shared entity/theme, otherwise it says the
+  story stands alone.
+- **Classification**: scored with thresholds and Arabic keywords; sections
+  include Egypt, Banking & CBE, Finance & Markets, Geopolitics, Weather,
+  Entertainment, Sports, Health, Technology — and **Other / General**.
+  Nothing defaults to Geopolitics.
+- **Triggers with context**: word-boundary matching plus semantic rules —
+  "sale" alone never fires discounts (needs a real offer with a % size);
+  stock-index triggers need index context *and* a move.
+- **Honesty layer**: append-only **run log** (added/dropped/rejected + why),
+  **dated readings** table (series, date, value, source, URL; previous /
+  month-ago / year-ago comparisons computed from stored readings only),
+  immutable numbered **editions**, source **blocklist**, dedupe (never a
+  second version of a story), stale flag.
+- **Server auth**: set `ARGUS_TOKEN` (or `--token`). Required when binding
+  non-localhost — the server refuses to start exposed without one, and warns
+  loudly otherwise. Send it as `X-Argus-Token` or `Authorization: Bearer`.
+
+## The supervisor (editor layer)
+
+Every cycle passes through an editor — a copy of the supervising analyst
+inside Argus — that re-classifies stories into proper sections, validates
+triggers semantically and kills false positives, merges near-duplicates,
+drops recycled/old items, writes the varied story-specific "Our read", and
+**logs every correction** in the run log. The dashboard labels which mode ran:
+
+- **AI editor**: set `ARGUS_LLM_API_KEY` (any OpenAI-compatible endpoint via
+  `llm.base_url` / `llm.model` in config). The supervisor uses the model with
+  structured prompts for classification, trigger validation and analysis.
+- **Rules editor** (default, no key): the same jobs done transparently by
+  rules. Everything still runs offline-capable.
+
+## External supervision (Instinct)
+
+An outside reviewer — Instinct, another AI, or a human — can supervise each
+edition without touching the code:
 
 ```bash
-python -m argus init
-python -m argus fetch --demo
-python -m argus serve
+python -m argus review-export review.json     # audit bundle for GitHub review
+python -m argus apply-corrections fixes.json  # apply returned corrections
 ```
 
-## What it does
+Or over HTTP (token-protected):
 
-- **Briefings** — fetches free RSS feeds (BBC, Al Jazeera, NYT, Egypt
-  Independent by default; edit in `config.json`), categorises stories
-  (Egypt / Finance & Markets / Geopolitics / Weather & Disasters /
-  Banking & CBE), and writes a plain-English **"Why it matters"** line plus
-  **connections** to related stories in the same briefing.
-- **Watchlist & triggers** — keyword watch items with trigger rules; a
-  trigger fires only when a real story matches, once per item per cycle.
-- **Theme memory** — each theme keeps a timeline of turning points and a
-  heating-up / steady / cooling status with intensity 1–5.
-- **Forecasts** — resolvable questions with base rates, drivers for/against,
-  "what would change this number", small **Bayesian updates** as evidence
-  arrives, and **Brier-score calibration** once they resolve. Probabilities
-  are capped away from 0% and 100%: no fake certainty.
-- **Personal impact** — a "What this means for you" section driven by the
-  profile in your local config (role, sectors, focus companies). It is
-  honest when nothing touches you, and it is never investment advice.
-- **Prices & deals (sourced only)** — record real price observations
-  (e.g. Egypt vs China vs USA) with source and date. Argus never invents a
-  price or a discount; missing country legs stay visibly missing.
-- **Backup** — `python -m argus backup` exports every table to JSON.
+- `GET /api/supervisor/review` — latest edition, stories with
+  classifications, triggers fired, supervisor corrections, run log (JSON).
+- `POST /api/supervisor/corrections` — body:
+  `{"corrections":[{"story_id":12,"action":"reclassify|drop|merge|kill_trigger|note","value":"Entertainment","reason":"...","reviewer":"instinct-leap"}]}`
+  Corrections are applied and logged with reviewer + reason. Without a token
+  configured, POST is disabled (403); with a wrong token, 401.
+
+Internal and external supervision compose: the internal editor fixes what it
+can each cycle; the external reviewer audits and corrects what remains.
 
 ## Commands
 
 ```bash
 python -m argus init
 python -m argus fetch [--demo]
-python -m argus serve [--host 0.0.0.0] [--port 8765]
+python -m argus serve [--host H] [--port P] [--token T]
 python -m argus forecasts
-python -m argus update-forecast ID LIKELIHOOD_RATIO "evidence that moved it"
+python -m argus update-forecast ID LIKELIHOOD_RATIO "evidence"
 python -m argus resolve ID yes|no
-python -m argus add-price "Product" Egypt 123 EGP "Source name" 2026-12-26
+python -m argus add-price "Product" Egypt 123 EGP "Source" 2026-12-26
+python -m argus add-reading brent_usd 2026-12-26 92 USD "Wire name" [URL]
+python -m argus readings
+python -m argus review-export [path.json]
+python -m argus apply-corrections file.json
 python -m argus backup [path.json]
 ```
 
-JSON API: `GET /api/dashboard` returns the latest briefing, stories,
-forecasts, calibration, themes and triggers.
+JSON API: `GET /api/dashboard`, `GET /api/supervisor/review`.
 
-## Optional: LLM analysis
+## Sources (default config)
 
-Without a key, analysis uses a transparent keyword template and degrades
-gracefully — everything still runs. To use an LLM for richer plain-English
-analysis, set an OpenAI-compatible key:
+| Source | Used for | On failure |
+|---|---|---|
+| Al Mal | Fiscal detail, CBE/banking, EGX, ministry statements | 1 retry → drop + log |
+| Alborsaanews | Exchange data, flows, company news | 1 retry → drop + log |
+| Hapi Journal | Tax, customs, fiscal policy | 1 retry → drop + log |
+| Amwal Al Ghad | EGX closes, market summaries | 1 retry → drop + log |
+| Enterprise | English digest: funding, deals, macro | 1 retry → drop + log |
+| Bnok24 | Banking sector, CBE circulars | 1 retry → drop + log |
+| Arab Finance | Company/market news (English) | 1 retry → drop + log |
+| Daily News Egypt / Egypt Today / Ahram | State confirmation (English) | 1 retry → drop + log |
+| BBC World/Business, Al Jazeera | Global/regional context | 1 retry → drop + log |
+| GDELT DOC 2.0 (optional) | Broad discovery; times out often | Cycle runs without it |
 
-```bash
-export ARGUS_LLM_API_KEY="sk-..."        # never commit this
-# optional: point llm.base_url / llm.model in config.json at any
-# OpenAI-compatible endpoint
-python -m argus fetch
-```
+Note: some outlets block datacenter IPs (403) — they are logged and dropped,
+never replaced with a guess. From a home connection they usually work.
 
-The key is read from the environment variable named in
-`config.json → llm.api_key_env`. It is never stored in the database or repo.
+## Forecasts, themes, prices
 
-## Run it every 2 hours
+Resolvable questions with base rates, drivers, "what would change this",
+small Bayesian updates, Brier-score calibration. Theme memory with
+heating/steady/cooling status. Sourced-only price observations (Egypt vs
+China vs USA legs stay visibly missing when absent). Personal-impact section
+from your local profile — context, never investment advice.
 
-Argus itself is one cycle per `fetch`. Schedule it with cron, e.g.:
+## Schedule it
 
 ```cron
 0 */2 * * * cd /path/to/argus-standalone && python3 -m argus fetch >> argus.log 2>&1
 ```
 
-Keep `python -m argus serve` running (or behind your own reverse proxy) for
-the dashboard. The server binds to `127.0.0.1` by default; only expose it
-publicly behind authentication you control — it contains your profile.
-
-## Configuration
-
-`config.json` (copy from `config.example.json`):
-
-| Key | Meaning |
-|---|---|
-| `database` | SQLite file path |
-| `feeds` | RSS feeds: name, url, default category |
-| `watchlist` | label, keywords, trigger rule |
-| `themes` | slug, title, keywords for theme memory |
-| `profile` | role, sectors, focus companies, notes (personal impact) |
-| `llm` | env var name for the key, base URL, model |
-
 ## Tests
 
 ```bash
-python -m unittest discover -s tests -v
+python -m unittest discover -s tests -v   # 18 tests, offline
 ```
 
-Covers Brier/Bayesian math, RSS parsing, a full offline demo cycle
-(briefing + triggers + themes), forecast lifecycle, backup export, and
-serving the dashboard homepage + JSON API.
-
-## Layout
-
-```
-argus/
-  cli.py        commands
-  engine.py     one refresh cycle: fetch → analyse → store → triggers
-  feeds.py      RSS fetching/parsing, categorisation
-  analysis.py   plain-English why-it-matters, connections, personal impact
-  forecasts.py  base rates, Bayesian updates, Brier scoring, calibration
-  db.py         SQLite schema + backup export
-  server.py     local dashboard (http.server) + /api/dashboard
-tests/test_argus.py
-config.example.json
-```
+Covers forecast math, classification (incl. entertainment ≠ geopolitics),
+trigger false positives from the v1 review, varied-analysis ratio, supervisor
+merge/drop/log, external corrections + POST auth, readings comparisons,
+total-failure behavior, Arabic RTL, and serving.
 
 ## Honesty rules built in
 
-- No invented prices, discounts, numbers or quotes.
-- Forecasts start rough and earn accuracy by being scored.
-- Analysis without an LLM is labelled by its method (keyword template).
-- Personal-impact output is context, never a bank decision or investment advice.
+No invented prices, discounts, numbers or quotes. Facts carry sources;
+analysis is labelled "Our read". Forecasts earn accuracy by being scored.
