@@ -136,13 +136,13 @@ from your local profile — context, never investment advice.
 ## Tests
 
 ```bash
-python -m unittest discover -s tests -v   # 18 tests, offline
+python -m unittest discover -s tests -v   # 23 tests, offline
 ```
 
 Covers forecast math, classification (incl. entertainment ≠ geopolitics),
 trigger false positives from the v1 review, varied-analysis ratio, supervisor
 merge/drop/log, external corrections + POST auth, readings comparisons,
-total-failure behavior, Arabic RTL, and serving.
+total-failure behavior, Arabic RTL, and serving. Includes Instinct v2 review fixes: Source health section + source_health API for dropped sources, economy guard so Arabic هدف (target) headlines are not Sports, and documented-offer discount trigger.
 
 ## Honesty rules built in
 
